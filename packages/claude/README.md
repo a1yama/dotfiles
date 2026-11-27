@@ -28,7 +28,7 @@ claude-tmux issues 42 43 44
 # 実行中のエージェント一覧
 claude-tmux status
 
-# ログをリアルタイム表示
+# ログを表示(未実装。spawn がログを書き出さないので、今は必ずエラーで終わる)
 claude-tmux logs translate-readme
 
 # エージェントを停止

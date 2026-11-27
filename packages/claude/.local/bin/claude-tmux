@@ -35,7 +35,7 @@ Subcommands:
   wait       指定セッションが目的の状態になるまでブロックして待つ。
              blocked は「AskUserQuestion や許可待ちで人間の入力を待っている」状態。
              harness の status は busy/idle しか持たないため、フックで補っている
-  logs       特定エージェントのログを less で表示
+  logs       特定エージェントのログを less で表示（未実装。spawn がログを書き出さない）
   kill       エージェントペイン停止とディレクトリ削除
   clean      完了/死亡したエージェントのディレクトリをクリーンアップ
 
