@@ -24,6 +24,9 @@ deny='{"type":"user","message":{"content":[{"type":"tool_result","is_error":true
   echo '{"type":"user","isMeta":true,"message":{"content":"間違っている(メタ)"}}'
   echo '{"type":"user","isSidechain":true,"message":{"content":"間違っている(サブエージェント)"}}'
   echo '{"type":"user","message":{"content":"<command-name>/fix</command-name> 直して"}}'
+  echo '{"type":"user","isCompactSummary":true,"entrypoint":"cli","message":{"content":"This session is being continued. 前の会話では、間違っていたのでやり直した"}}'
+  echo '{"type":"user","entrypoint":"sdk-cli","message":{"content":"手順書を実行してください。間違っていたら直してください"}}'
+  echo '{"type":"user","timestamp":"t2","entrypoint":"cli","isCompactSummary":false,"message":{"content":"対話での発言: やり直してください"}}'
   echo '{"type":"user","uuid":"u-old","timestamp":"2020-01-01T00:00:00.000Z","message":{"content":"昔の発言: 間違っています"}}'
   echo '{"type":"user","uuid":"u-dup","timestamp":"2033-05-17T00:00:00.000Z","message":{"content":[{"type":"text","text":"画像つき: 動かないです"}]}}'
   echo '{"type":"user","uuid":"u-dup","timestamp":"2033-05-17T00:00:00.000Z","message":{"content":[{"type":"text","text":"画像つき: 動かないです"}]}}'
@@ -59,7 +62,8 @@ ok "拒否の種類はフックと対象が分かる先頭の1文" "$(eq "$(q '"
 ok "フック以外の失敗は拒否に数えない(ハイフンを含む MCP ツール名の拒否は数える)" "$(eq "$(q 'sorted(x["count"] for x in d["hook_denials"])')" "[1, 3]")"
 ok "tool-exception をコマンド別に数える(先頭の cd は飛ばす)" "$(eq "$(q '[(e["command"],e["count"]) for e in d["tool_exceptions"]]')" "[('grep', 1), ('sed', 1)]")"
 ok "tool-exception の理由を残す" "$(eq "$(q 'd["tool_exceptions"][0]["reasons"][0]')" "件数だけ数える")"
-ok "手戻りの発言は本人の発言だけ数える(メタ・サブエージェント・コマンド・通常の依頼・期間外・重複を除き、text ブロックの発言は数える)" "$(eq "$(q 'd["rework"]["count"]')" 2)"
+ok "手戻りの発言は本人の発言だけ数える(メタ・サブエージェント・コマンド・通常の依頼・期間外・重複を除き、text ブロックの発言は数える)" "$(eq "$(q 'd["rework"]["count"]')" 3)"
+ok "圧縮後の引き継ぎ文と claude -p の指示文は発言に数えない(再発防止: 検出の全件がこの2種類だった)" "$(eq "$(q 'sorted(i["timestamp"] or "" for i in d["rework"]["items"])')" "['2033-05-17T00:00:00.000Z', 't1', 't2']")"
 ok "手戻りの発言の場所を返す" "$(eq "$(q 'd["rework"]["items"][0]["timestamp"]')" t1)"
 
 ok "スキルの使用回数を数える(接頭辞つきの名前は同じスキル、スラッシュコマンドも数える)" "$(eq "$(q 'sorted((s["skill"],s["count"]) for s in d["skill_usage"])')" "[('alpha', 2), ('beta', 1), ('epsilon', 1)]")"
