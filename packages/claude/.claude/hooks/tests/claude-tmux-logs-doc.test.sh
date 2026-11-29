@@ -24,7 +24,20 @@ readme_logs_comment() {
   awk '/^claude-tmux logs / { print prev; exit } { prev = $0 }' "$1" 2>/dev/null
 }
 
+# $1 の中に、エージェントのログファイルに触れている行が2つ以上あれば 1。
+# logs が読む1箇所しか無いうちは、書き出す側がまだ無い。
+# 未実装を知らせる文言の有無では判定しない(文言を言い換えただけで落ち、書き出しを実装しても
+# 文言が残っていれば古い説明が通る)。変数を経由して書く形もあるので、書き込みの構文までは見ない
+log_has_writer() {
+  lw_n=$(grep -cE 'agent_dir\}/log([^A-Za-z0-9_-]|$)' "$1" 2>/dev/null)
+  if [ "${lw_n:-0}" -ge 2 ]; then echo 1; else echo 0; fi
+}
+
 ROOT=$(mktemp -d); trap 'rm -rf "$ROOT"' EXIT
+# shellcheck disable=SC2016
+printf '%s\n' 'local log_file="${agent_dir}/log"' 'old="${agent_dir}/log-archive"' 'echo "Note: ログ機能は現在未実装です"' > "$ROOT/reader.sh"
+# shellcheck disable=SC2016
+printf '%s\n' 'local log_file="${agent_dir}/log"' 'claude -p 2>&1 | tee -a "\${agent_dir}/log"' 'echo "Note: ログ機能は現在未実装です"' > "$ROOT/writer.sh"
 printf '# 一覧\nclaude-tmux status\n\n# ログを表示(未実装)\nclaude-tmux logs x\n' > "$ROOT/marked.md"
 printf '# 一覧\nclaude-tmux status\n' > "$ROOT/no-logs.md"
 
@@ -37,12 +50,16 @@ ok "実行例の直前の行を返す" "$(eq "$(readme_logs_comment "$ROOT/marke
 ok "実行例が無ければ空" "$(eq "$(readme_logs_comment "$ROOT/no-logs.md")" "")"
 ok "文書が無ければ空" "$(eq "$(readme_logs_comment "$ROOT/none.md")" "")"
 
-impl=0
-grep -qF "ログ機能は現在${MARK}" "$BIN" 2>/dev/null && impl=1
+ok "読む側しか無ければ書き出しは無い(名前が似た別のファイルは数えない)" "$(eq "$(log_has_writer "$ROOT/reader.sh")" 0)"
+ok "書き出す側があれば、未実装の文言が残っていても実装済みと判定する(再発防止: 文言で判定していた)" "$(eq "$(log_has_writer "$ROOT/writer.sh")" 1)"
+ok "コマンドが無ければ書き出しは無い" "$(eq "$(log_has_writer "$ROOT/none.sh")" 0)"
+
+unimpl=1
+[ "$(log_has_writer "$BIN")" = "1" ] && unimpl=0
 usage_line=$("$BIN" --help 2>/dev/null | grep -E '^  logs ' | head -n 1)
 ok "usage に logs の行がある" "$([ -n "$usage_line" ] && echo 1 || echo 0)"
-ok "usage の logs の説明が実装と合う" "$(doc_matches "$impl" "$usage_line")"
-ok "README の logs の説明が実装と合う" "$(doc_matches "$impl" "$(readme_logs_comment "$README")")"
+ok "usage の logs の説明が実装と合う" "$(doc_matches "$unimpl" "$usage_line")"
+ok "README の logs の説明が実装と合う" "$(doc_matches "$unimpl" "$(readme_logs_comment "$README")")"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" = "0" ]

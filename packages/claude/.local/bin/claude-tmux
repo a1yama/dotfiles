@@ -40,7 +40,7 @@ Subcommands:
   clean      完了/死亡したエージェントのディレクトリをクリーンアップ
 
 Note:
-  エージェントはインタラクティブモードでペイン分割実行されます。
+  エージェントは専用の tmux ウィンドウで、ヘッドレス(claude -p)の作業者として実行されます。
   作業者の質問は Claude Code の Cross-session messaging (SendMessage) で
   spawn を実行したセッションに直接届きます。
   意図しないファイル変更のリスクがあるため、実行後に git diff で変更内容を確認してください。
