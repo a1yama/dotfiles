@@ -30,6 +30,8 @@
 #   ENABLED=0                          任意。0 なら登録も実行もしない
 #   NO_PUSH=1                          任意。1 なら Claude からの git push を止める(commit までのループ用)
 #
+# 判断待ち: ~/.local/state/claude-loop/<name>.decisions に、ループが所有者の判断を待つ提案を1行1件で書くと、
+#   件数が結果・通知・doctor に出る(# で始まる行と空行は数えない。書くのは手順書の側)。
 # 通知: ~/.config/claude-loop/env に CLAUDE_SLACK_WEBHOOK_URL= / CLAUDE_DISCORD_WEBHOOK_URL= を書く。
 # 認証: 同じファイルに CLAUDE_CODE_OAUTH_TOKEN=(`claude setup-token` の出力)を書くと claude に渡る。
 #   launchd から起動したシェルは .zshrc を読まないので、対話シェル用に設定した環境変数は届かない。
@@ -333,6 +335,17 @@ pending_branches() {
     "refs/heads/$(pending_prefix "$1")" 2>/dev/null | grep -c . || true
 }
 
+# 所有者の判断を待っている提案の数。ループは自分で実装してはいけないもの(検査を緩める変更など)を
+# 報告の提案欄に書くが、報告は開かなければ読まれず、同じ提案が何日も積まれたままになる。
+# 手順書の側で <name>.decisions に1行1件で書かせ、ここで数えて結果と通知に出す。
+# 通知に出すのは件数だけにする(中身は会話に触れることがあり、通知先は外部のサービス)
+decisions_file() { printf '%s/%s.decisions' "$STATE_DIR" "$1"; }
+open_decisions() {
+  local n
+  n=$(grep -cvE '^[[:space:]]*(#|$)' "$(decisions_file "$1")" 2>/dev/null) || true
+  printf '%s' "${n:-0}"
+}
+
 launch_claude() {
   cd "$1" || exit 1
   # 標準入力を閉じる。開いたままだと claude が入力を数秒待ってから始める
@@ -449,9 +462,12 @@ $detail"
     pending=$(pending_branches "$name")
     [ "$pending" -gt 0 ] && detail="${detail} / 確認待ちのブランチ ${pending}本 ($(pending_prefix "$name")*)"
   fi
+  local decisions
+  decisions=$(open_decisions "$name")
+  [ "$decisions" -gt 0 ] && detail="${detail} / 判断待ちの提案 ${decisions}件 ($(decisions_file "$name"))"
   write_result "$name" "$status" "$detail" "$started" "$logfile"
   log "[$name] $status: $detail (ログ: $logfile)"
-  if [ "$status" != "ok" ] || [ "$pending" -gt 0 ]; then
+  if [ "$status" != "ok" ] || [ "$pending" -gt 0 ] || [ "$decisions" -gt 0 ]; then
     notify "claude-loop [$name] $status: $detail (ログ: $logfile)"
   fi
   [ "$status" = "ok" ]
@@ -519,7 +535,7 @@ cmd_uninstall() {
 # このマシンで無人実行を続けるのに足りないものを点検する。人が手でやる設定(ホスト名の固定、通知先、
 # 認証トークン、自動ログイン)は会話や記憶に頼ると抜けるので、機械で確かめられる形にしておく
 cmd_doctor() {
-  local bad=0 mine=0 name uid file perm fixed status detail pending user hosts="" target
+  local bad=0 mine=0 name uid file perm fixed status detail pending decisions user hosts="" target
   uid=$(id -u)
   d_ok() { printf 'OK      %s\n' "$1"; }
   d_ng() { printf '要対応  %s\n        → %s\n' "$1" "$2"; bad=1; }
@@ -614,6 +630,8 @@ cmd_doctor() {
       pending=$(pending_branches "$name")
       [ "$pending" -gt 0 ] && printf '情報    [%s] 確認待ちのブランチが %s本あります(%s*)。対話セッションで「変更を push して」と指示する\n' "$name" "$pending" "$(pending_prefix "$name")"
     fi
+    decisions=$(open_decisions "$name")
+    [ "$decisions" -gt 0 ] && printf '情報    [%s] 判断待ちの提案が %s件あります(%s)。対話セッションで「ループの提案を見て」と指示する\n' "$name" "$decisions" "$(decisions_file "$name")"
   done
   [ "$mine" -gt 0 ] || printf '情報    このマシン(%s)向けのループはありません\n' "$(this_host)"
   [ "$bad" -eq 0 ] && printf '\n要対応はありません\n'

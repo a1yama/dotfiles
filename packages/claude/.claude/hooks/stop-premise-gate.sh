@@ -40,11 +40,16 @@ esac
 . "$(cd "$(dirname "$0")" && pwd)/premise-signals.sh"
 
 # 直近の「人間の発話」。tool_result の user 行(本文が空になる)とサイドチェーンは除く。
+# harness が差し込む行(スキルの本文、完了通知、ほかのセッションからの伝言)も除く。
+# これらを発話として読むと、通知の文面で発火するうえ、通知で始まったターンでは
+# その前の人の依頼(手戻りなど)を見ないまま通してしまう。
 # 行番号も一緒に取るのは、以降のツール実行だけを数えるため
 meta=$(jq -r '
   select(type == "object")
   | select(.type == "user")
   | select((.isSidechain // false) | not)
+  | select((.isMeta // false) | not)
+  | select((.promptSource // "") != "system")
   | (.message.content) as $c
   | (if ($c | type) == "string" then $c
      else ([$c[]? | select(.type == "text") | .text] | join("\n")) end) as $t

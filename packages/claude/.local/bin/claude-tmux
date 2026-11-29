@@ -18,7 +18,6 @@ Usage:
   claude-tmux pick
   claude-tmux goto-blocked
   claude-tmux wait <name> --until <idle|blocked|busy> [--timeout 秒] [--interval 秒]
-  claude-tmux logs <name>
   claude-tmux kill [name|all]
   claude-tmux clean
 
@@ -35,7 +34,6 @@ Subcommands:
   wait       指定セッションが目的の状態になるまでブロックして待つ。
              blocked は「AskUserQuestion や許可待ちで人間の入力を待っている」状態。
              harness の status は busy/idle しか持たないため、フックで補っている
-  logs       特定エージェントのログを less で表示（未実装。spawn がログを書き出さない）
   kill       エージェントペイン停止とディレクトリ削除
   clean      完了/死亡したエージェントのディレクトリをクリーンアップ
 
@@ -291,8 +289,10 @@ echo "---"
 # 後続の位置引数をプロンプトとして置くと飲み込まれてしまう。
 # --name は spawn 元が SendMessage の宛先に使う。crossSessionInbound=accept は必須で、
 # -p セッションは承認ダイアログを出せず、既定のまま hold されると返信が永久に届かない。
+# Skill は一覧に入れなくても -p から呼べる(2026-11-29 に、入れた場合と入れない場合の両方で実測)。
+# プロンプトが指示する /code-review のために足す必要はない
 claude -p --name "\${name}" --settings '{"crossSessionInbound":"accept"}' \\
-  --allowedTools "Edit,Write,Read,Grep,Glob,Bash,WebSearch,WebFetch,SendMessage,ListAgents" < "\${prompt_file}"
+  --allowedTools "Edit,Write,Read,Grep,Glob,Bash,WebSearch,WebFetch,SendMessage,ListAgents" <"\${prompt_file}"
 
 echo "completed" > "\${agent_dir}/status"
 echo ""
@@ -596,27 +596,6 @@ cmd_clean() {
   else
     echo "${cleaned} 件のエージェントをクリーンアップしました"
   fi
-}
-
-# logs: 特定エージェントのログを less で表示
-cmd_logs() {
-  if [[ $# -eq 0 ]]; then
-    echo "Error: エージェント名を指定してください" >&2
-    echo "Usage: claude-tmux logs <name>" >&2
-    exit 1
-  fi
-
-  local name="$1"
-  local agent_dir="$(get_agent_dir "$name")"
-  local log_file="${agent_dir}/log"
-
-  if [[ ! -f "$log_file" ]]; then
-    echo "Error: ログファイルが見つかりません: ${log_file}" >&2
-    echo "Note: ログ機能は現在未実装です" >&2
-    exit 1
-  fi
-
-  less +F "$log_file"
 }
 
 # kill: エージェントウィンドウ停止とディレクトリ削除
@@ -937,10 +916,6 @@ case "${1:-}" in
   wait)
     shift
     cmd_wait "$@"
-    ;;
-  logs)
-    shift
-    cmd_logs "$@"
     ;;
   kill)
     shift

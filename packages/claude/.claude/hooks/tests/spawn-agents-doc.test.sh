@@ -25,7 +25,7 @@ listed_agent_files() {
 # prompt が prompt_file のような別の名前で一致しないようにするため。
 # 見ているのは「コマンドがその名前を扱っているか」までで、書き出しているかは区別しない。
 # 書き出しは変数を経由したり(prompt)、作業者への指示文で行われたり(review-result)するので、
-# 書き込みの構文で絞ると実在する名前まで落ちる。読むだけの名前(logs が読む log)は素通りする
+# 書き込みの構文で絞ると実在する名前まで落ちる。コマンドが読むだけで書き出さない名前は素通りする
 unknown_agent_files() {
   uf_out=""
   for uf_name in $(listed_agent_files "$1"); do
