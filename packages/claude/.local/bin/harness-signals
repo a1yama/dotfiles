@@ -43,7 +43,7 @@ def load_rework_pattern(signals_file):
 
 
 def recent_files(projects_dir, days, now):
-    """直下の会話ログだけを見る。サブエージェントのログは親と同じ出来事の重複になる。"""
+    """直下の会話ログ(親の会話)を返す。サブエージェントのログは subagent_files で親から辿る。"""
     cutoff = now - days * 86400
     files = []
     for path in glob.glob(os.path.join(projects_dir, "*", "*.jsonl")):
@@ -177,28 +177,32 @@ def collect(files, rework_re, cutoff=0.0):
     seen = set()
     for path in files:
         session = os.path.splitext(os.path.basename(path))[0]
-        for event in read_events(path):
-            if not in_period(event, cutoff, seen):
-                continue
-            if event.get("type") == "user":
-                for text in tool_result_texts(event):
-                    key = denial_key(text)
-                    if key:
-                        denials[key] += 1
-                        denial_sessions[key].add(session)
-                utterance = is_user_utterance(event)
-                if utterance and rework_re.search(utterance):
-                    rework.append({
-                        "file": path,
-                        "timestamp": event.get("timestamp"),
-                        "excerpt": utterance[:EXCERPT_LEN],
-                    })
-            for command in bash_commands(event):
-                entry = exception_entry(command)
-                if entry:
-                    exceptions[entry[0]] += 1
-                    if len(exception_reasons[entry[0]]) < SAMPLE_LIMIT:
-                        exception_reasons[entry[0]].append(entry[1])
+        # サブエージェントの中の拒否と例外は親のログに残らない(親に残るのは最終結果だけ)。
+        # セッションは親の会話で数える。子ごとに数えると、1つの会話が「複数セッション」に見える
+        for source in [path] + subagent_files([path]):
+            for event in read_events(source):
+                if not in_period(event, cutoff, seen):
+                    continue
+                if event.get("type") == "user":
+                    for text in tool_result_texts(event):
+                        key = denial_key(text)
+                        if key:
+                            denials[key] += 1
+                            denial_sessions[key].add(session)
+                    # 子のログの user は親が書いた指示文で、人の発言ではない
+                    utterance = is_user_utterance(event) if source == path else None
+                    if utterance and rework_re.search(utterance):
+                        rework.append({
+                            "file": path,
+                            "timestamp": event.get("timestamp"),
+                            "excerpt": utterance[:EXCERPT_LEN],
+                        })
+                for command in bash_commands(event):
+                    entry = exception_entry(command)
+                    if entry:
+                        exceptions[entry[0]] += 1
+                        if len(exception_reasons[entry[0]]) < SAMPLE_LIMIT:
+                            exception_reasons[entry[0]].append(entry[1])
     return {
         "files_scanned": len(files),
         "hook_denials": [
@@ -236,7 +240,7 @@ def local_skill_name(name):
 
 
 def subagent_files(files):
-    """スキルの集計にだけ使う。サブエージェントの中で呼ばれたスキルは親のログに残らない。"""
+    """サブエージェントの中の出来事(スキルの呼び出し・拒否・例外)は親のログに残らない。"""
     result = []
     for path in files:
         result.extend(sorted(glob.glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))))

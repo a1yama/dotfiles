@@ -87,5 +87,33 @@ echo "# パターンなし" > "$ROOT/nosig.sh"
 ok "手戻りのパターンを読めなければ exit 1(0件として通さない)" "$(eq "$?" 1)"
 "$CLI" --projects-dir "$ROOT/projects" --days 0 >/dev/null 2>&1; ok "--days 0 は不正" "$(eq "$?" 2)"
 
+# サブエージェントの中の出来事。親のログには Agent の最終結果しか残らない
+SUB="$ROOT/subproj"
+mkdir -p "$SUB/proj-c/p1/subagents" "$SUB/proj-c/p2/subagents" "$SUB/proj-c/p3/subagents"
+subdeny() { printf '{"type":"user","isSidechain":true,"uuid":"%s","timestamp":"%s","message":{"content":[{"type":"tool_result","is_error":true,"content":"PreToolUse:Bash hook error: ツール選択ルール: `sed` は専用ツールを使ってください。続き"}]}}\n' "$1" "$2"; }
+subdeny d0 2033-05-17T00:00:00.000Z > "$SUB/proj-c/p1.jsonl"
+{
+  subdeny d1 2033-05-17T00:00:00.000Z
+  subdeny d2 2033-05-17T00:00:00.000Z
+  subdeny d-old 2020-01-01T00:00:00.000Z
+  echo '{"type":"assistant","isSidechain":true,"uuid":"e1","timestamp":"2033-05-17T00:00:00.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"awk 1 f # tool-exception: 子の中の例外"}}]}}'
+  echo '{"type":"user","uuid":"r1","timestamp":"2033-05-17T00:00:00.000Z","message":{"content":"子への指示文: 間違っていたら直して"}}'
+} > "$SUB/proj-c/p1/subagents/agent-a.jsonl"
+subdeny d0 2033-05-17T00:00:00.000Z > "$SUB/proj-c/p1/subagents/agent-b.jsonl"
+echo '{"type":"user","message":{"content":"次は表を作ってください"}}' > "$SUB/proj-c/p2.jsonl"
+subdeny d3 2033-05-17T00:00:00.000Z > "$SUB/proj-c/p2/subagents/agent-a.jsonl"
+# 親のログが期間外なら、その子も読まない(親と同じ絞り方にする)
+echo '{"type":"user","message":{"content":"古い会話"}}' > "$SUB/proj-c/p3.jsonl"
+subdeny d4 2033-05-17T00:00:00.000Z > "$SUB/proj-c/p3/subagents/agent-a.jsonl"
+touch -t 203305180333 "$SUB/proj-c/p1.jsonl" "$SUB/proj-c/p2.jsonl"
+touch -t 203301010000 "$SUB/proj-c/p3.jsonl"
+"$CLI" --projects-dir "$SUB" --days 7 --skills-dir "$ROOT/nope" --now "$NOW" > "$ROOT/out.json"; rc=$?
+ok "サブエージェントのログがあっても正常終了" "$(eq "$rc" 0)"
+ok "サブエージェントの中の拒否も数える(再発防止: 親のログに残らず、拒否の6割が数えられていなかった)" "$(eq "$(q '[x["count"] for x in d["hook_denials"]]')" "[4]")"
+ok "サブエージェントの中の拒否は親の会話のセッションとして数える" "$(eq "$(q 'd["hook_denials"][0]["sessions"]')" 2)"
+ok "サブエージェントの中の tool-exception も数える" "$(eq "$(q '[(e["command"],e["count"]) for e in d["tool_exceptions"]]')" "[('awk', 1)]")"
+ok "サブエージェントへの指示文は手戻りの発言に数えない" "$(eq "$(q 'd["rework"]["count"]')" 0)"
+ok "読んだ会話の数にサブエージェントのログを足さない" "$(eq "$(q 'd["files_scanned"]')" 2)"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
