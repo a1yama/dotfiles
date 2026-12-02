@@ -28,7 +28,25 @@ git status --short
 codex exec review --uncommitted
 ```
 
-- Bash の `timeout` は `600000` を指定する(数分かかる)
+- Bash の `timeout` は `360000` を指定し、コマンドは `timeout 300 codex exec review ...` で包む。5分で打ち切り、結果を待ち続けない
+- Codex は `run_in_background` で起動し、待つ間に自分のレビューを進める
+- **自由記述のプロンプトで `codex exec` / `codex exec -s read-only` を呼ばない。** 必ず `codex exec review` のサブコマンド(`--uncommitted` / `--base` / `--commit`)を使う。自由記述だと Codex がリポジトリを探索し続け、15分経っても返らなかった実例がある
+
+### PR の URL・番号を渡された場合
+
+`--uncommitted` は使えない。PR ごとに worktree を作り、ベースブランチとの差分をレビューさせる。
+
+```bash
+# PR ごとに実行。複数 PR なら全部を並列にバックグラウンド起動する
+read BASE HEAD < <(gh pr view <N> --repo <owner/repo> --json baseRefName,headRefOid -q '.baseRefName+" "+.headRefOid')
+git fetch -q origin "$BASE" "pull/<N>/head"
+WT=<scratchpad>/pr-<N>
+git worktree add -q --detach "$WT" "$HEAD"   # FETCH_HEAD は使わない(複数 ref を fetch すると先頭の base を指す)
+cd "$WT" && timeout 300 codex exec review --base "origin/$BASE"
+```
+
+- 自分のレビューも `gh pr diff <N>` と worktree 内のファイルで行う
+- 終わったら `git worktree remove --force "$WT"` で片付ける
 - 差分が Git 管理下にない、`codex` が未インストール、認証切れ、タイムアウトなどで失敗した場合は**中断せず**自分のレビューだけ続行し、報告の冒頭に「Codex レビュー: 実行できず(理由)」と明記する
 - Codex の指摘を無批判に採用しない。差分を自分で読み、次のいずれかに分類する
   - **採用** — 実際の不具合。指摘に含める
