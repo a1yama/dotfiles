@@ -99,6 +99,25 @@ run allow "⚖️ 前提 があれば通す" \
 run allow "見出し形式の ⚖️ 前提 も通す" \
   "$(user_line "$REWORK"; read_lines 10; edit_line; premise_heading_line)"
 
+# harness が差し込む行(完了通知・ほかのセッションからの伝言・スキルの本文)。人の発話ではない
+system_line() {
+  jq -nc --arg t "$1" '{type:"user",isSidechain:false,promptSource:"system",turnOrigin:"task_notification",message:{role:"user",content:$t}}'
+}
+meta_line() {
+  jq -nc --arg t "$1" '{type:"user",isSidechain:false,isMeta:true,message:{role:"user",content:$t}}'
+}
+
+# 再発防止: 通知の文面を人の依頼として読み、レビューの報告が届くたびに差し戻していた
+run allow "普通の依頼のあとに届いた通知の文面では差し戻さない" \
+  "$(user_line "$PLAIN"; read_lines 3; system_line '指摘を修正した後、再実行してください'; read_lines 10)"
+run allow "差し込まれたスキルの本文では差し戻さない" \
+  "$(user_line "$PLAIN"; meta_line '間違っていた場合は直してください'; read_lines 10)"
+# 通知で始まったターンでも、判定するのはその前の人の依頼
+run block "手戻りのあとに通知が届いても、人の依頼で判定する" \
+  "$(user_line "$REWORK"; read_lines 3; system_line '完了'; read_lines 10)"
+run allow "手戻りに痕跡を書いたあとの通知では差し戻さない" \
+  "$(user_line "$REWORK"; read_lines 10; premise_line; system_line '指摘を修正してください'; read_lines 10)"
+
 # シグナルが無ければ対象外
 run allow "普通の依頼は対象外" \
   "$(user_line "$PLAIN"; read_lines 10; edit_line)"

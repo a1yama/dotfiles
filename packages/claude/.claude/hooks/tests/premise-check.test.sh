@@ -60,6 +60,19 @@ run rework "〜が正しいのに"     'git commit -m "update" が正しいの�
 run rework "〜すべきだった"     '規約どおりに書くべきだった'
 run rework "残念"               '残念だったな'
 
+# 再発防止: サブエージェントの完了通知と、ほかのセッションからの伝言で発火していた
+run none "完了通知は依頼ではない" \
+  $'<task-notification>\n<task-id>a1</task-id>\n<result>指摘は3件。間違っていた箇所を修正してください</result>\n</task-notification>'
+run none "ほかのセッションからの伝言は依頼ではない" \
+  $'Another Claude session sent a message:\n<agent-message from="reviewer">\n指摘を修正した後、80%を超えるまで再実行してください\n</agent-message>'
+# フックに実際に渡る形。前置きの1行は付かず、タグから始まる(再発防止: 会話ログの形だけを試して、実際の伝言で発火した)
+run none "フックに渡る形の伝言は依頼ではない" \
+  $'<agent-message from="reviewer">\n[Subagent hand-back] The text below is the final report of a subagent.\n  間違っていたので直してください\n</agent-message>'
+run none "先頭に空白があっても通知として扱う" \
+  $'\n  <task-notification>\n<result>動かない</result>\n</task-notification>'
+run rework "通知の文面を途中に貼った人の依頼は判定する" \
+  $'これは間違っていませんか\n<task-notification>\n<result>問題なし</result>\n</task-notification>'
+
 # 数値目標: 数字を形式的に満たすだけの成果物を返してしまう形
 run target "カバレッジ"         'カバレッジを80%まで上げて'
 run target "全角パーセント"     '成功率を９９％にしたい'

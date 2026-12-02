@@ -62,8 +62,74 @@ seg=$(printf '%s' "$line" | awk '{
 }')
 
 alt=""
+# alt は先頭のコマンド名だけで決まるので、使い方と合わない名前になることがある
+# (範囲表示の sed に Edit、書き込みの cat に Read)。案内どおりにしても進めず、例外の注記や
+# 別のコマンドでの書き込みに流れていた。alt は「そのツールが無ければ通す」判定の鍵でもあるので
+# 変えず、使い方に合うツールは文面にだけ足す。
+hint=""
+# 案内の出し分けに使う引数列(bare_args)。seg と違い、引用符の中身を捨て、リダイレクトの一部である & では切らない。
+# seg のまま部分一致させると、引用符の中の文字(`cat 'a>b'`、sed のスクリプト内の ` -i`)を
+# リダイレクトやオプションと取り違える。また seg は & で切れるので、`>&2` は `>` だけが残って
+# 書き込みに見え、`&> out` は `>` まで届かない
+# どちらも該当するコマンドの分岐の中でだけ呼ぶ(このフックは Bash の実行ごとに同期で走る)。
+# バックスラッシュは次の1文字を引用符と同じ扱いにする(`a\>b` の > はリダイレクトではない)
+bare_args() {
+  printf '%s' "$line" | awk '{
+    q = ""; out = ""
+    for (i = 1; i <= length($0); i++) {
+      c = substr($0, i, 1)
+      if (q != "") {
+        if (c == q) q = ""
+        else if (q == "\"" && c == "\\") i++
+        continue
+      }
+      if (c == "\\") { i++; continue }
+      if (c == "\"" || c == "\047") { q = c; continue }
+      if (c == "|" || c == ";") break
+      if (c == "&" && substr($0, i - 1, 1) != ">" && substr($0, i + 1, 1) != ">") break
+      out = out c
+    }
+    print out
+  }'
+}
+# 同じ範囲を、シェルと同じ区切り方で1行1語にする。引用符は外して中身を残すので、
+# `sed '-i'` は -i という語になり、`sed -n '/ -i/p'` のスクリプトは - で始まらない1語のままになる
+arg_words() {
+  printf '%s' "$line" | awk '{
+    q = ""; w = ""; open = 0
+    for (i = 1; i <= length($0); i++) {
+      c = substr($0, i, 1)
+      if (q != "") {
+        if (c == q) q = ""
+        else if (q == "\"" && c == "\\") { i++; w = w substr($0, i, 1) }
+        else w = w c
+        continue
+      }
+      if (c == "\\") { i++; w = w substr($0, i, 1); open = 1; continue }
+      if (c == "\"" || c == "\047") { q = c; open = 1; continue }
+      if (c == "|" || c == ";") break
+      if (c == "&" && substr($0, i - 1, 1) != ">" && substr($0, i + 1, 1) != ">") break
+      if (c == " " || c == "\t") { if (open) print w; w = ""; open = 0; continue }
+      w = w c; open = 1
+    }
+    if (open) print w
+  }'
+}
+# 標準出力をファイルへ書き込む形か。fd の複製(2>&1 / >&2)と、標準出力以外の fd の出力先(2>file)は、
+# コマンドの出力をファイルに書くものではないので除いてから見る。
+# fd の番号は語の先頭にあるときだけ番号として扱う(`a2>out` は a2 という名前のファイルの出力)
+writes_file() {
+  printf '%s' "$1" \
+    | sed -E 's/[0-9]*>&[0-9-]+//g; s/(^|[[:space:]])([2-9]|[1-9][0-9]+)>>?/\1/g' \
+    | grep -q '>'
+}
 case "$first" in
-  cat|head)  alt="Read" ;;
+  cat|head)
+    alt="Read"
+    if writes_file "$(bare_args)"; then
+      hint="ファイルへ書き込むなら Write(新規・上書き)か Edit(追記・一部の変更)が該当します。"
+    fi
+    ;;
   tail)
     # -f/-F の追従は Read で代替できない
     case "$seg" in *" -f"*|*" -F"*) exit 0 ;; esac
@@ -94,7 +160,30 @@ case "$first" in
     esac
     alt="Glob"
     ;;
-  sed|awk)   alt="Edit" ;;
+  sed|awk)
+    alt="Edit"
+    # 短オプションは結合される(-Ei / -ni)ので、語の単位で探す。
+    # awk の -i はライブラリの読み込みで、書き換えになるのは inplace を読み込むときだけ
+    inplace=0
+    while IFS= read -r w; do
+      if [ "$first" = "awk" ]; then
+        case "$w" in
+          inplace|inplace.awk|-iinplace|-iinplace.awk|--include=inplace|--include=inplace.awk) inplace=1 ;;
+        esac
+      else
+        case "$w" in
+          --in-place*) inplace=1 ;;
+          --*) ;;
+          -*[iI]*) inplace=1 ;;
+        esac
+      fi
+    done <<EOF
+$(arg_words)
+EOF
+    if [ "$inplace" = "0" ]; then
+      hint="書き換えではなく表示や抜き出しなら Read(行の範囲は offset / limit で指定)が該当します。"
+    fi
+    ;;
   echo)
     # 追記・上書きリダイレクトのときだけ Write を促す
     case "$seg" in
@@ -106,8 +195,9 @@ esac
 [ -z "$alt" ] && exit 0
 
 # $1 のツールが「この実行コンテキストには存在しない」と harness が返した痕跡があるか。
-# 走査は deny 手前でしか走らず、見つかったらマーカーに残して以降は transcript を読み直さない
-# (ツールの有無は同一 transcript の間は変わらない)。
+# 走査は deny 手前でしか走らない。エラーの証跡で判定したときだけマーカーに残し、以降は読み直さない。
+# ツールの一覧で判定したときは残さない。一覧は途中で増えることがあり(後から読み込まれるツール)、
+# 残すと、専用ツールが使えるようになった後も許可が続く。
 #
 # マーカーのキーは session_id ではなく transcript_path。session_id は親セッションと
 # サブエージェントで共有される一方、利用可能なツールはコンテキストごとに異なるため、
@@ -123,6 +213,24 @@ tool_unavailable() {
   tu_dir="${TMPDIR:-/tmp}/claude-bash-tool-nudge"
   tu_marker="$tu_dir/$(printf '%s' "$tu_transcript" | shasum | awk '{print $1}').${tu_tool}"
   [ -f "$tu_marker" ] && return 0
+
+  # harness はリクエストの形(渡したツールの一覧)を transcript に記録する。一覧があれば、それで決まる。
+  # 以前は「一度そのツールを呼んで、存在しないというエラーを出す」ことだけを証跡にしていたが、
+  # モデルは一覧に無いツールをわざわざ呼ばない。案内は実行されず、専用ツールが無いセッションで
+  # 例外の注記が毎回書かれるだけになっていた。
+  # 行頭の type で選ぶので、Bash の出力に同じ文字列を出しても一覧には成りすませない
+  # (出力は別の type のレコードの中に入る)。
+  # 一覧の記録は形が変わったときにしか書かれず、ファイル全体に散らばるので、全体を読む。
+  # grep だけなので 90MB の transcript でも 0.3 秒ほど。走るのは deny の手前だけで、毎回の Bash では走らない。
+  tu_shape=$(grep -a '^{"type":"api-request-shape"' "$tu_transcript" 2>/dev/null | tail -n 1)
+  if [ -n "$tu_shape" ] && printf '%s' "$tu_shape" | jq -e --arg tool "$tu_tool" '
+        .type == "api-request-shape"
+        and ([.shape.tools[]? | .name? // empty] as $names
+             # 一覧として読めていること(Bash を呼べている以上、Bash は必ず入っている)を確かめてから不在を言う
+             | ($names | index("Bash")) != null and ($names | index($tool)) == null)
+      ' >/dev/null 2>&1; then
+    return 0
+  fi
 
   # 判定は tool_use_id での突き合わせで行う。
   # 「同じ行にエラー文言と is_error:true がある」だけでは、並列呼び出しで別レコードの
@@ -152,10 +260,10 @@ tool_unavailable() {
 # 差し戻しても代替手段が無いセッションでは黙って通す
 tool_unavailable "$alt" && exit 0
 
-jq -n --arg t "$first" --arg a "$alt" \
+jq -n --arg t "$first" --arg a "$alt" --arg h "$hint" \
   '{hookSpecificOutput:{
       hookEventName:"PreToolUse",
       permissionDecision:"deny",
-      permissionDecisionReason:("ツール選択ルール(CLAUDE.md): `"+$t+"` は専用ツール "+$a+" を使ってください。Bash は最後の手段です。専用ツールで代替できない場合のみ、コマンドに `# tool-exception: <理由>` を添えて再実行してください(理由を書けないなら例外ではありません)。なお "+$a+" がこのセッションに存在しない場合は、一度 "+$a+" を呼んで `No such tool available` エラーを出せば、以降この種の Bash コマンドは自動で許可されます。")
+      permissionDecisionReason:("ツール選択ルール(CLAUDE.md): `"+$t+"` は専用ツール "+$a+" を使ってください。"+$h+"Bash は最後の手段です。専用ツールで代替できない場合のみ、コマンドに `# tool-exception: <理由>` を添えて再実行してください(理由を書けないなら例外ではありません)。なお "+$a+" がこのセッションに存在しない場合は、一度 "+$a+" を呼んで `No such tool available` エラーを出せば、以降この種の Bash コマンドは自動で許可されます。")
    }}'
 exit 0

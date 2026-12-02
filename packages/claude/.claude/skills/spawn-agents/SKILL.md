@@ -19,7 +19,7 @@ user-invocable: true
 
 - 各サブタスクの説明は、他のエージェントが単独で理解・実行できるよう十分に具体的に記述すること
 - 依存関係があるタスクは直列化するのではなく、依存情報をプロンプトに含めること
-- エージェントはインタラクティブモードでtmuxペイン分割実行される
+- エージェントは専用の tmux ウィンドウで、ヘッドレス(`claude -p`)の作業者として実行される
 - **エージェントからの質問は Cross-session messaging でこのセッションに直接届く。** ポーリングは不要で、届いたら `SendMessage` で同じ相手に返信する
 
 ## claude-tmux リファレンス
@@ -28,7 +28,7 @@ user-invocable: true
 
 | コマンド | 説明 |
 |---|---|
-| `claude-tmux spawn "タスク説明" [--name NAME] [--dir DIR] [--no-review] [--worktree]` | 新しいtmuxペインでエージェントを起動 |
+| `claude-tmux spawn "タスク説明" [--name NAME] [--dir DIR] [--no-review] [--worktree]` | 新しいtmuxウィンドウで監督+作業者ペインを起動 |
 | `claude-tmux issues [--worktree] 42 43 44` | 複数のGitHub Issueを並列エージェントで処理 |
 | `claude-tmux status` | spawn したエージェントのライフサイクル(running/completed 等)とペイン生存確認 |
 | `claude-tmux agents` | tmux 上の全 Claude セッションの実行状態(busy/idle/blocked/unknown/dead)を一覧 |
@@ -40,9 +40,9 @@ user-invocable: true
 ### 仕様
 
 - エージェントディレクトリ: `/tmp/claude-agents/<name>/`
-  - `pane-id`, `prompt`, `enhanced_prompt`, `status`, `review-result`
-- ペイン分割: 左右分割（`-h`）、複数なら上下にも分割（`-v`）
-- 実行モード: インタラクティブモード（tmuxセッション外ではエラー）
+  - `worker-pane-id`, `supervisor-pane-id`, `window-name`, `prompt`, `enhanced_prompt`, `status`, `review-result`
+- ウィンドウ構成: エージェントごとに新しいウィンドウを1つ作り、左(35%幅)に監督ペイン、右に作業者ペインを置く
+- 実行モード: 作業者はヘッドレス(`claude -p`)。プロンプトは標準入力で渡す（tmuxセッション外ではエラー）
 
 ### 実行状態の監視（`agents` / `wait`）
 
