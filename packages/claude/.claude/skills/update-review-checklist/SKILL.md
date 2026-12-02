@@ -7,7 +7,7 @@ code-review スキルの報告にある「チェックリスト追加候補」�
 
 それ以外で引数が指定されていない場合は、以下の情報をユーザーに質問してください：
 
-1. **言語**: go / typescript / javascript / php / python / rust のいずれか
+1. **言語**: go / typescript(JavaScript を含む) / php / python / rust / shell / terraform のいずれか
 2. **カテゴリ**: よくあるミスのカテゴリ（例: エラーハンドリング、並行処理、型安全性など）
 3. **ミスの概要**: 一行で簡潔に
 4. **詳細説明**: ミスの内容や問題点

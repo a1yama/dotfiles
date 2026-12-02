@@ -99,6 +99,10 @@ def exception_entry(command):
 def is_user_utterance(event):
     if event.get("type") != "user" or event.get("isSidechain") or event.get("isMeta"):
         return None
+    # 会話の圧縮後に差し込まれる引き継ぎ文と、`claude -p` に渡した指示文は、人がその場で言った発言ではない。
+    # 引き継ぎ文は前の会話の要約なので手戻りの語を含みやすく、数えると毎回同じものを読み直すことになる
+    if event.get("isCompactSummary") or event.get("entrypoint") == "sdk-cli":
+        return None
     content = event.get("message", {}).get("content")
     if isinstance(content, list):
         # 画像を貼った発言などは text ブロックの並びで記録される。tool_result だけの並びは発言ではない

@@ -265,6 +265,26 @@ ok "結果は ok のまま" "$(eq "$(status_of demo)" ok)"
 run_cli run demo --dry-run >/dev/null; : > "$STUB_LOG"; run_cli run demo >/dev/null
 ok "接頭辞の違うブランチは数えない" "$(has "$(cat "$ROOT/state/demo.last.json")" "確認待ちのブランチ 1本 (loop-demo/")"
 
+# --- 判断待ちの提案を届ける: 報告に書くだけでは読まれず、同じ提案が何日も積まれたままになっていた ---
+setup; conf demo
+cat > "$ROOT/bin/curl" <<'STUB'
+#!/bin/bash
+echo "curl-data $*" >> "$STUB_LOG"
+STUB
+chmod +x "$ROOT/bin/curl"
+printf 'CLAUDE_SLACK_WEBHOOK_URL=https://hooks.example.test/a\n' > "$ROOT/conf/env"
+run_cli run demo >/dev/null
+ok "提案のファイルが無ければ結果に書かず、成功を通知しない" "$(eq "$(has "$(cat "$ROOT/state/demo.last.json")" "判断待ち")$(grep -c 'curl-data' "$STUB_LOG")" 00)"
+printf '# 説明の行\n\n   \n' > "$ROOT/state/demo.decisions"
+run_cli run demo >/dev/null
+ok "注記と空行だけなら0件として扱う" "$(eq "$(has "$(cat "$ROOT/state/demo.last.json")" "判断待ち")$(grep -c 'curl-data' "$STUB_LOG")" 00)"
+printf '# 説明の行\n\nsecret-proposal-a をどうするか\n   \nsecret-proposal-b を許可するか\n' > "$ROOT/state/demo.decisions"
+run_cli run demo >/dev/null
+ok "判断待ちの提案の件数を結果に残す(注記と空行は数えない)" "$(has "$(cat "$ROOT/state/demo.last.json")" "判断待ちの提案 2件")"
+ok "判断待ちがあれば成功でも通知する" "$(has "$(cat "$STUB_LOG")" "curl-data")"
+ok "通知に提案の中身を出さない" "$(eq "$(has "$(cat "$STUB_LOG")" "secret-proposal")" 0)"
+ok "判断待ちがあっても結果は ok のまま" "$(eq "$(status_of demo)" ok)"
+
 setup; conf demo
 STUB_CLAUDE_PUSH="$ROOT/origin.git" run_cli run demo >/dev/null
 ok "NO_PUSH が無ければ push できる(既定の挙動を変えない)" "$(has "$(cat "$STUB_LOG")" "push_origin_rc=0")"
@@ -463,6 +483,12 @@ ok "doctor: 失敗の状態を出す" "$(has "$out" "[demo] 直近の結果: fai
 STUB_CLAUDE_BRANCH=loop-demo/20260101-x STUB_CLAUDE_PUSH="$ROOT/origin.git" run_cli run demo >/dev/null
 out=$(run_cli doctor)
 ok "doctor: 確認待ちのブランチ数を出す" "$(has "$out" "確認待ちのブランチが 1本あります")"
+printf '# 説明の行\nsecret-proposal-a をどうするか\n\nsecret-proposal-b を許可するか\n' > "$ROOT/state/demo.decisions"
+out=$(run_cli doctor)
+ok "doctor: 判断待ちの提案の件数を出す" "$(has "$out" "[demo] 判断待ちの提案が 2件あります")"
+ok "doctor: 提案の中身を出さない" "$(eq "$(has "$out" "secret-proposal")" 0)"
+ok "doctor: 判断待ちは要対応にしない" "$(eq "$(has "$out" "要対応  [demo] 判断待ち")" 0)"
+rm -f "$ROOT/state/demo.decisions"
 git -C "$ROOT/repo" config remote.origin.pushurl "$ROOT/origin.git"
 out=$(run_cli doctor); rc=$?
 ok "doctor: NO_PUSH のループで pushurl があれば exit 1" "$(eq "$rc" 1)"

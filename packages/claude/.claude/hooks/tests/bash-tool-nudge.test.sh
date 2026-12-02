@@ -219,6 +219,71 @@ run_session allow "一覧に Grep が無い間は通す" 'grep foo a.ts' sess-t 
 run_session deny  "同じ transcript で後から Grep が入ったら止める(再発防止: 許可を残し続けた)" 'grep foo a.ts' sess-t \
   "$(shape_line Bash Read; printf '\n'; shape_line Bash Read Grep)"
 
+# 案内の文面: 代替ツールは先頭のコマンド名だけで決めているので、使い方と合わない名前が出ることがある
+# (範囲表示の sed に Edit、書き込みの cat に Read)。案内どおりにしても進めず、例外の注記か
+# 別のコマンドでの書き込みに流れていた。止める範囲は変えず、使い方に合うツールを文面に添える。
+# check_reason <has|lacks> <説明> <コマンド> <文面に含まれる/含まれない文字列>
+check_reason() {
+  local mode="$1" desc="$2" command="$3" needle="$4"
+  local reason actual=lacks
+  reason=$(jq -n --arg c "$command" '{tool_name:"Bash",tool_input:{command:$c}}' \
+    | bash "$HOOK" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""')
+  case "$reason" in *"$needle"*) actual=has ;; esac
+  [ -n "$reason" ] || actual="no-deny"
+  check "$mode" "$desc" "$actual" "$command"
+}
+
+READ_HINT='offset / limit'
+WRITE_HINT='Write(新規・上書き)'
+# shellcheck disable=SC2016 # awk のプログラムを文字のまま渡す
+{
+check_reason has   "範囲表示の sed には Read を案内する(再発防止)" "sed -n '60,70p' a.md" "$READ_HINT"
+check_reason has   "後段の -i は先頭の sed の判定に使わない" "sed -n 1,5p a.md && sed -i s/a/b/ b.md" "$READ_HINT"
+check_reason has   "awk の抜き出しには Read を案内する" "awk '{print \$1}' a.txt" "$READ_HINT"
+check_reason lacks "書き換えの sed -i には Read を案内しない" "sed -i '' 's/a/b/' a.ts" "$READ_HINT"
+check_reason lacks "sed --in-place にも Read を案内しない" "sed --in-place 's/a/b/' a.ts" "$READ_HINT"
+check_reason has   "追記の cat には Write / Edit を案内する(再発防止)" "cat >> a.md <<'EOF'
+x
+EOF" "$WRITE_HINT"
+check_reason has   "上書きの cat には Write / Edit を案内する" 'cat > a.md' "$WRITE_HINT"
+check_reason has   "head の出力を書き込む形にも案内する" 'head -n 3 a.ts > b.ts' "$WRITE_HINT"
+check_reason lacks "読むだけの cat には書き込みの案内を出さない" 'cat a.ts' "$WRITE_HINT"
+check_reason lacks "エラー出力の捨て先は書き込みに数えない" 'cat a.ts 2>/dev/null' "$WRITE_HINT"
+check_reason lacks "2>&1 は書き込みに数えない" 'cat a.ts 2>&1' "$WRITE_HINT"
+check_reason lacks "後段のリダイレクトは先頭の cat の判定に使わない" 'cat a.ts | sort > b.ts' "$WRITE_HINT"
+check_reason lacks "grep には読み書きの案内を足さない" 'grep foo a.ts' "$READ_HINT"
+check_reason lacks "grep には書き込みの案内を足さない" 'grep foo a.ts' "$WRITE_HINT"
+# 再発防止: コマンド文字列への部分一致で判定していたため、引用符の中の文字と fd の複製を取り違えた
+check_reason lacks "標準エラーへ回すだけの >&2 は書き込みに数えない" 'cat a.ts >&2' "$WRITE_HINT"
+check_reason lacks "引用符の中の > は書き込みに数えない" "cat 'a>b'" "$WRITE_HINT"
+check_reason lacks "標準エラーの追記先は書き込みに数えない" 'cat a.ts 2>>err.log' "$WRITE_HINT"
+check_reason has   "1> の書き込みに案内する" 'cat a.ts 1> out.txt' "$WRITE_HINT"
+check_reason has   "&> の書き込みに案内する" 'cat a.ts &> out.txt' "$WRITE_HINT"
+check_reason has   "2>&1 の後ろの書き込みに案内する" 'cat a.ts 2>&1 > out.txt' "$WRITE_HINT"
+check_reason has   "sed のスクリプト内の -i は書き換えに数えない" "sed -n '/ -i/p' a.md" "$READ_HINT"
+check_reason has   "置換の中の -i も書き換えに数えない" "sed 's/ -i/x/' a.txt" "$READ_HINT"
+check_reason has   "awk のライブラリ読み込み -i は書き換えに数えない" "awk -i lib.awk '{print}' a.txt" "$READ_HINT"
+check_reason lacks "結合した -Ei は書き換えと判定する" 'sed -Ei s/a/b/ a.ts' "$READ_HINT"
+check_reason lacks "結合した -ni は書き換えと判定する" "sed -ni '1p' a.ts" "$READ_HINT"
+check_reason lacks "awk -i inplace は書き換えと判定する" "awk -i inplace '{print}' a.txt" "$READ_HINT"
+check_reason lacks "空白なしの >&2 も書き込みに数えない" 'cat a.ts>&2' "$WRITE_HINT"
+check_reason lacks "2桁の fd の出力先は書き込みに数えない" 'cat a.ts 12>x.log' "$WRITE_HINT"
+check_reason lacks "エスケープした > は書き込みに数えない" 'cat a\>b' "$WRITE_HINT"
+check_reason has   "エスケープした引用符の後ろの書き込みに案内する" 'cat "a\"b" > out.txt' "$WRITE_HINT"
+check_reason has   "名前が数字で終わるファイルの書き込みに案内する" 'cat a2>out.txt' "$WRITE_HINT"
+check_reason lacks "引用符で囲んだ -i も書き換えと判定する" "sed '-i' 's/a/b/' a.ts" "$READ_HINT"
+check_reason lacks "引用符で囲んだ --in-place も書き換えと判定する" 'sed "--in-place" s/a/b/ a.ts' "$READ_HINT"
+check_reason lacks "awk -i inplace.awk は書き換えと判定する" "awk -i inplace.awk '{print}' a.txt" "$READ_HINT"
+check_reason lacks "awk --include=inplace は書き換えと判定する" "awk --include=inplace '{print}' a.txt" "$READ_HINT"
+check_reason has   "awk のプログラム内の inplace は書き換えに数えない" "awk '/x/ { inplace = 1 }' a.txt" "$READ_HINT"
+# 文頭は変えない(拒否の集計が文頭の1文を種類の名前にしている)
+check_reason has   "sed の文頭は変えない" "sed -n '60,70p' a.md" 'ツール選択ルール(CLAUDE.md): `sed` は専用ツール Edit を使ってください。'
+check_reason has   "cat の文頭は変えない" 'cat > a.md' 'ツール選択ルール(CLAUDE.md): `cat` は専用ツール Read を使ってください。'
+}
+# 案内を足しても止める範囲は同じ
+run deny  "範囲表示の sed は止める" "sed -n '60,70p' a.md"
+run deny  "追記の cat は止める" 'cat >> a.md'
+
 # 手動オプトアウト
 out=$(jq -n '{tool_name:"Bash",tool_input:{command:"grep foo a.ts"}}' \
   | CLAUDE_BASH_NUDGE_OFF=1 bash "$HOOK")

@@ -28,9 +28,6 @@ claude-tmux issues 42 43 44
 # 実行中のエージェント一覧
 claude-tmux status
 
-# ログをリアルタイム表示
-claude-tmux logs translate-readme
-
 # エージェントを停止
 claude-tmux kill translate-readme
 claude-tmux kill all

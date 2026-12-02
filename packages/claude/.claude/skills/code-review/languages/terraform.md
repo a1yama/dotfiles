@@ -28,6 +28,9 @@
     }
     ```
   - 対策: 秘密値は `secret_key_ref` などの参照型へ寄せる。即時に難しければ state バケットの IAM をシークレット閲覧者と同等まで絞り、「tfstate は機密」と README に明記する
+- **マネージドサービスの実行ログを有効にすると、アプリ側でマスクした入力値がサービス側のログに残る**
+  - 説明: アプリのログから機微な入力値を外しても、呼び出し元のマネージドサービス(コンタクトフロー、ワークフローエンジンなど)の実行ログを有効にすると、各ステップの入力パラメータや戻り値がそのまま記録される。自動作成されるロググループは保持期間が無期限のことが多い
+  - 対策: ログを有効にする前に何が記録されるかを確認する。機微な区間だけログを止める仕組みがあればそれを使い、無ければロググループを IaC で先に作って保持期間を設定する
 
 ### バグ・ロジックエラー
 - **`count` で gate したリソースを `import` ブロックの対象にしている**
@@ -46,6 +49,25 @@
     }
     ```
   - 対策: 管理から外したいだけなら `terraform state rm` / `removed` ブロック / `-target` を使う。可用性に効くバインディングを bool フラグでぶら下げない
+- **ARN 参照による暗黙の依存は、別リソースで行う「登録・関連付け」の完了を待たない**
+  - 説明: リソース A(フロー定義やルール定義など)がリソース B の ARN を属性に埋め込んでも、Terraform が待つのは B の作成だけ。API が「B をインスタンスへ登録する関連付けリソース C」や「B のリソースポリシー D」を前提に A の内容を検証する場合、C・D と A が並列に作られ、初回 apply だけが不定期に失敗する(再実行すると通るので気づきにくい)
+  - 例:
+    ```hcl
+    # NG: flow は function の ARN しか参照しておらず、association を待たない
+    resource "x_flow" "this" {
+      content = templatefile("flow.json.tftpl", { function_arn = x_function.this.arn })
+    }
+    resource "x_function_association" "this" {
+      function_arn = x_function.this.arn
+    }
+
+    # OK: 登録とポリシーの完了を明示的に待つ
+    resource "x_flow" "this" {
+      content    = templatefile("flow.json.tftpl", { function_arn = x_function.this.arn })
+      depends_on = [x_function_association.this, x_function_permission.this]
+    }
+    ```
+  - 対策: 作成時に参照先の登録状態を検証するリソースでは、関連付けとリソースポリシーを `depends_on` に明示する
 
 ### 一貫性
 - **既存のフラグに後から別責務を足していないか**
