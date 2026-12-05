@@ -349,6 +349,25 @@
 
 - **FastAPI の同期 def ハンドラで、モジュール変数を読んで判定してから書く制限処理にロックが無い**
   - 説明: FastAPI の同期 `def` エンドポイントはスレッドプールで並列に動く。モジュールのグローバル変数で「前回時刻を読む → 判定 → 書く」という間隔制限や重複防止を書くと、同時に来たリクエストが両方とも判定を通る。読む処理と書く処理の間に I/O があるとすき間はさらに広がる。`threading.Lock` の中で判定と書き込みを続けて行うこと。逐次で呼ぶ単体テストでは見つからない。発見: 2026-11-21 keiba api/races.py `tyb_now` の code-review。
+- **`Path.exists()` で空き名を探してから `write_bytes()` すると、別プロセスとの競合で上書きが起きる**
+  - 説明: 同じ名前を避けるために「`while path.exists(): 連番を足す` → `path.write_bytes()`」と書くと、確認と作成の間に別プロセスが同じ名前を作れる（TOCTOU）。定期実行と Web API のように別プロセスが同じディレクトリへ書く場合、重複を避ける処理そのものが効かない。1プロセスの中で順に呼ぶテストでは見つからない。
+  - 対策: `open(path, "xb")`（`O_CREAT|O_EXCL`）で作成を排他にし、`FileExistsError` のときに次の名前を試す。テストは「空いていると見えた直後に相手が作った」状況を作って、相手のファイルが残ることを確かめる
+  - 例:
+    ```python
+    # NG: 確認と作成が別の操作
+    while dest.exists():
+        dest = folder / f"{stem}_{n}.zip"; n += 1
+    dest.write_bytes(data)
+
+    # OK: 排他作成に失敗したら次の名前
+    while True:
+        try:
+            with open(dest, "xb") as f:
+                f.write(data)
+            break
+        except FileExistsError:
+            n += 1; dest = folder / f"{stem}_{n}.zip"
+    ```
 
 ## 参考資料
 - [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/)
