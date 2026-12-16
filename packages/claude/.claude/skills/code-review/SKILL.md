@@ -28,7 +28,8 @@ git status --short
 codex exec review --uncommitted
 ```
 
-- Bash の `timeout` は `360000` を指定し、コマンドは `timeout 300 codex exec review ...` で包む。5分で打ち切り、結果を待ち続けない
+- Bash の `timeout` は `360000` を指定し、コマンドは `perl -e 'alarm 300; exec @ARGV' codex exec review ...` で包む。5分で打ち切り、結果を待ち続けない
+  - **`timeout 300 ...` で包まない。** macOS には `timeout` コマンドが無く（coreutils を入れていなければ `gtimeout` も無い）、`command not found`（exit 127）で Codex が起動しないままクロスレビュー無しになる。`perl` は macOS にも Linux にも最初からある
 - Codex は `run_in_background` で起動し、待つ間に自分のレビューを進める
 - **自由記述のプロンプトで `codex exec` / `codex exec -s read-only` を呼ばない。** 必ず `codex exec review` のサブコマンド(`--uncommitted` / `--base` / `--commit`)を使う。自由記述だと Codex がリポジトリを探索し続け、15分経っても返らなかった実例がある
 
@@ -42,7 +43,7 @@ read BASE HEAD < <(gh pr view <N> --repo <owner/repo> --json baseRefName,headRef
 git fetch -q origin "$BASE" "pull/<N>/head"
 WT=<scratchpad>/pr-<N>
 git worktree add -q --detach "$WT" "$HEAD"   # FETCH_HEAD は使わない(複数 ref を fetch すると先頭の base を指す)
-cd "$WT" && timeout 300 codex exec review --base "origin/$BASE"
+cd "$WT" && perl -e 'alarm 300; exec @ARGV' codex exec review --base "origin/$BASE"
 ```
 
 - 自分のレビューも `gh pr diff <N>` と worktree 内のファイルで行う

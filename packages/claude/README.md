@@ -49,7 +49,7 @@ claude-loop uninstall             # 登録を外す
 
 - 設定は `~/.config/claude-loop/<name>.conf`(このパッケージの `.config/claude-loop/`)。項目は `claude-loop` 冒頭のコメントを参照
 - `HOST` が `hostname -s` と一致するマシンでしか登録も実行もしない。dotfiles を入れた全マシンで動くことはない
-- 対話用の clone では作業しない。`~/.local/state/claude-loop/worktrees/<name>` の専用 worktree を毎回 `origin/main` に合わせてから始める
+- 対話用の clone では作業しない。`~/.local/state/claude-loop/worktrees/<name>` の専用 worktree を毎回、設定の `BASE`(既定は `origin/main`)に合わせてから始める
 - 前回の変更が worktree に残っていたら実行せず止まる(捨てない)。中身を確かめてから手で片付ける
 - 結果は `~/.local/state/claude-loop/<name>.last.json`、ログは `~/.local/state/claude-loop/logs/<name>/`
 - ループの手順そのもの(何を判定し、何を提案するか)は各リポジトリの手順書に置く。ここに書くのは「いつ・どこで・何を起動するか」だけ
