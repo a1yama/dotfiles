@@ -14,6 +14,18 @@
     jq -e --arg e "$ERR" 'select(.is_error and (.content | startswith($e))) | .tool_use_id' "$transcript"
     ```
   - 対策: 構造化データは jq 等でパースし、対応関係(tool_use_id など)で突き合わせる
+- **共有ライブラリの欠落チェックで ldd の出力から `not found` だけを grep し、ldd 自体の失敗を見逃す**
+  - 説明: 32bit バイナリを 64bit のイメージで調べるとき、マルチアーキのローダー(例: `/lib/ld-linux.so.2`)が無いと、ldd は `not found` ではなく `not a dynamic executable` を出して非ゼロで終わる。読めないファイルも同じ。`ldd f | grep 'not found'` の形だと終了コードも捨てられるので、ローダーの欠落という最も重い欠陥が「問題なし」として通る
+  - 例:
+    ```sh
+    # NG: ldd の失敗が grep に飲まれる
+    missing=$(ldd "$f" 2>&1 | grep 'not found')
+
+    # OK: 終了コードを先に受け取り、失敗も NG にする
+    out=$(ldd "$f" 2>&1); rc=$?
+    if [[ $rc -ne 0 ]] || grep -qE 'not found|not a dynamic executable' <<<"$out"; then ng "$f"; fi
+    ```
+  - 対策: ldd の終了コードを先に受け取り、非ゼロの場合と `not a dynamic executable` が出た場合も NG にする。ローダーを外したイメージで NG になることを一度確かめる
 
 ### セキュリティ
 - **外部入力(session_id 等)を検証せずファイルパスに連結しない**
