@@ -120,6 +120,9 @@
 - **件数に比例して伸びる値を `env:` や `GITHUB_ENV` で渡さない**
   - 説明: GitHub Actions の `env:` / `GITHUB_ENV` の値はプロセスの環境変数になる。Linux は1変数約 128 KiB(MAX_ARG_STRLEN)が上限で、超えると step がシェル起動前に `Argument list too long` で落ちる。受け取り側に「長すぎたら縮める」処理を置いても step 自体が起動しないので効かない
   - 対策: 生成側で長さを測って縮めるか、ファイルや artifact で渡す
+- **GitHub Actions の `run:` は shell を書かないと pipefail が付かない**
+  - 説明: Linux ランナーで `shell:` を書かないと `bash -e {0}` で実行され、`-o pipefail` が付かない(`shell: bash` と明示したときだけ `bash --noprofile --norc -eo pipefail {0}`)。`判定コマンド | tee out.txt` と書くと、判定コマンドが失敗しても step は成功し出力は空になる。「出力が空なら該当なし」と読むゲートでは、判定の失敗がそのまま「通過」になる
+  - 対策: `defaults.run.shell: bash` か step に `shell: bash` を書く。または出力を一度ファイルに書いてから表示する
 
 ### CI での LLM CLI 実行
 - **`claude -p` の書き込み許可を `Write(<絶対パス>/**)` で書いても一致せず、黙って拒否される**
