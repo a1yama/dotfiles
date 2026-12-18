@@ -26,6 +26,9 @@
     if [[ $rc -ne 0 ]] || grep -qE 'not found|not a dynamic executable' <<<"$out"; then ng "$f"; fi
     ```
   - 対策: ldd の終了コードを先に受け取り、非ゼロの場合と `not a dynamic executable` が出た場合も NG にする。ローダーを外したイメージで NG になることを一度確かめる
+- **pipefail の下で `cmd | grep -q` を判定に使うと、一致しても失敗扱いになることがある**
+  - 説明: `grep -q` は最初の一致で終了するため、前段がまだ書き込み中だと SIGPIPE(141)で終わる。`set -o pipefail` ではパイプライン全体の失敗になり、一致しているのに偽になる。入力が大きく一致箇所が前半にあるほど起きやすく、再現がタイミング次第になる
+  - 対策: `grep -q PAT <<<"$(cmd)"` のように全文を読んでから渡すか、`grep PAT >/dev/null` で最後まで読み切らせる
 
 ### セキュリティ
 - **外部入力(session_id 等)を検証せずファイルパスに連結しない**
