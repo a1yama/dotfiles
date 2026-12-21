@@ -425,6 +425,11 @@
   - 説明: 「仕様の ID ごとにテストが1本以上あるか」をソースの静的走査で確かめるとき、`test(?:\.\w+)?\(` のように修飾付きの呼び出しをまとめて拾うと、`test.skip` / `test.fixme` / `describe` の名前も対応に数える。テストを無効にしても検査が緑のままになる。ファイル全体から ID を拾う(コメントや assertion の文言も数える)のも同じ穴
   - 対策: 拾う呼び出しを実際に走るもの(`test(` / `test.only(`)の第1引数に限り、skip のケースを自己テストに入れる。書式の崩れた見出し(半角括弧など)は黙って対象外にせず、エラーにする
 
+### 実行手順・import
+- **パッケージとしてインストールしないリポジトリで、`python path/to/script.py` の案内に PYTHONPATH を付け忘れる**
+  - 説明: パッケージ設定が無く editable install もしていないリポジトリでは、`python dir/sub/script.py` で動かすと `sys.path[0]` がスクリプトのあるディレクトリになり、リポジトリ直下のパッケージを絶対 import できない（ModuleNotFoundError）。テストは pytest の rootdir や conftest で通ってしまうので気づけない
+  - 対策: docstring や README の実行例には `PYTHONPATH=.` を付けるか、`python -m pkg.module` の形で書く
+
 ## 参考資料
 - [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/)
 - [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
