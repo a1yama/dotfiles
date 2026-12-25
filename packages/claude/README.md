@@ -86,7 +86,6 @@ claude-loop uninstall             # 登録を外す
 
 | スキル | 種類 | 説明 |
 |---|---|---|
-| `/spawn-agents` | ユーザー実行 | タスクをサブタスクに分解し、並列エージェントを起動 |
 | `/code-review` | ユーザー実行 / 自動 | 実装完了後にサブエージェントでコードレビュー |
 | `dotfiles-structure` | 自動参照 | リポジトリ構造・stowの使い方をClaudeが自動参照 |
 
