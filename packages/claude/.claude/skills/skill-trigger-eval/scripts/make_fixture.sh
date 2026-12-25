@@ -12,7 +12,7 @@ rm -rf "$ROOT"
 mkdir -p "$ROOT/repo/internal/auth" "$ROOT/repo/internal/payment"
 mkdir -p "$ROOT/docs" "$ROOT/zenn/articles"
 
-# --- review.json / parallel.json / recon.json 用の Go リポジトリ ---
+# --- review.json / recon.json 用の Go リポジトリ ---
 cd "$ROOT/repo"
 git init -q
 git config user.email eval@example.com

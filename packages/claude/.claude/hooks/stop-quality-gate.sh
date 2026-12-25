@@ -51,6 +51,26 @@ elif [ -f "$root/Makefile" ] && grep -qE '^test:' "$root/Makefile"; then
   suggest="make test"
 fi
 
+# テスト実行の痕跡は tool_use の input.command を復号した値に限って探す。
+# 全文一致だとこのフック自身の差し戻し文(`go test ./...` を含む)に一致し、
+# `"command":"[^"]*` の正規表現だと値の中の \" で止まって `cd "$(...)" && go test` を見逃す
+test_runner_re='go test|npm (run )?test|yarn test|pnpm test|pytest|vitest|jest|cargo test|phpunit|make test|bundle exec rspec|rspec '
+has_test_run() {
+  [ -n "$transcript" ] && [ -f "$transcript" ] || return 1
+  jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use") | .input.command? // empty' \
+    "$transcript" 2>/dev/null | grep -qE "$test_runner_re"
+}
+
+# 環境起因と判定するのは go test に限る。他のランナーは失敗の出力形式を網羅できず、
+# 「本物の失敗の印が無い」を言い切れないため
+# toolchain_error: 実質的に環境起因の故障だけ。"linker command failed" や
+#   "xcrun: error: unable to find utility" はコードやビルド設定が原因でも出るので含めない。
+#   tapi error もリポジトリ内の .tbd をリンクすれば出るため、システム SDK のパスと同じ行に限る
+# go_real_failure: 個々のテスト失敗・ソース位置付きのコンパイルエラー(cgo の C/C++/asm を含む)・未定義シンボル。
+#   `FAIL <pkg> [build failed]` と末尾の `FAIL` はリンク失敗でも必ず出る集約行なので含めない
+toolchain_error='/SDKs/.*tapi error|tapi error.*/SDKs/|invalid active developer path|No developer tools were found'
+go_real_failure='^--- FAIL|^FAIL[[:space:]]+[^[:space:]]+[[:space:]]+[0-9.]+s$|\.(go|c|h|cc|cpp|cxx|m|mm|s|S):[0-9]+:[0-9]+:|^panic:|Undefined symbols|undefined reference'
+
 if [ -n "$suggest" ]; then
   cache_dir="${QG_CACHE_DIR:-$HOME/.cache/claude-quality-gate}"
   timeout_s="${QG_TEST_TIMEOUT:-120}"
@@ -68,8 +88,16 @@ if [ -n "$suggest" ]; then
       printf '%s' "$state" > "$cache_file"
     elif [ "$rc" -eq 142 ]; then
       # タイムアウト時は実測を諦め、従来どおり痕跡ベースで判定する
-      if ! has_evidence '(go test|npm (run )?test|yarn test|pnpm test|pytest|vitest|jest|cargo test|phpunit|make test|bundle exec rspec|rspec )'; then
+      if ! has_test_run; then
         issues="- テスト(\`$suggest\`)が ${timeout_s}s でタイムアウトしました。手動で実行して結果を報告するか、実行しない理由を明示してください。"
+      fi
+    elif [ "$suggest" = "go test ./..." ] && ! printf '%s' "$test_out" | grep -qE "$go_real_failure" \
+      && env_err=$(printf '%s' "$test_out" | grep -E "$toolchain_error" | head -n 5) && [ -n "$env_err" ]; then
+      # SDK とリンカの版ずれ等はコードを直しても解消しない。「修正して」と差し戻すと
+      # 無関係なコード変更を誘発するため、タイムアウトと同じく痕跡ベースに落とす
+      if ! has_test_run; then
+        issues="- テスト(\`$suggest\`)をビルド環境の問題で実行できませんでした。コードは直さず、この環境エラーをユーザーに報告してください:
+$env_err"
       fi
     else
       issues="- テスト失敗(\`$suggest\`)。修正してください:
