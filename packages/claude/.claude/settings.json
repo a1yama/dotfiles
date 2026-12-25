@@ -119,6 +119,16 @@
             "command": "~/dotfiles/packages/claude/.claude/hooks/ask-user-question-guard.sh"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "AskUserQuestion"
       }
     ],
     "PostToolUse": [
@@ -139,6 +149,16 @@
             "command": "~/dotfiles/packages/claude/.claude/hooks/agent-status.sh unblock"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "AskUserQuestion"
       }
     ],
     "Notification": [
@@ -147,6 +167,15 @@
           {
             "type": "command",
             "command": "claude-notify"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
           }
         ]
       }
@@ -160,6 +189,15 @@
             "timeout": 180
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -168,6 +206,15 @@
           {
             "type": "command",
             "command": "~/dotfiles/packages/claude/.claude/hooks/settings-drift-check.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
           }
         ]
       }
@@ -196,6 +243,15 @@
             "command": "~/dotfiles/packages/claude/.claude/hooks/premise-check.sh"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
       }
     ],
     "SessionEnd": [
@@ -204,6 +260,15 @@
           {
             "type": "command",
             "command": "nohup /Users/a1yama/ghq/github.com/a1yama/claude-activity-dashboard/scripts/auto-sync.sh >/dev/null 2>&1 &"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "/Users/a1yama/bin/wiocc hook",
+            "timeout": 5,
+            "type": "command"
           }
         ]
       }
